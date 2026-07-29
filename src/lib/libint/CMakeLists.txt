@@ -138,6 +138,18 @@ else()
         -DLIBINT2_ENABLE_MPFR=${LIBINT2_ENABLE_MPFR}
         -DLIBINT2_ENABLE_PYTHON=${LIBINT2_ENABLE_PYTHON}
         -DLIBINT2_PREFIX_PYTHON_INSTALL=${LIBINT2_PREFIX_PYTHON_INSTALL}
+        # LOCAL PATCH (gmshpc): the ExternalProject inherits neither the
+        # position-independent-code setting nor the parent's compilers. Without
+        # PIC the static libint2.a cannot be linked into a PIE executable --
+        # which is the default on Gadi's toolchain -- and the failure surfaces
+        # only in the *consumer* as "relocation R_X86_64_32 against `.bss' can
+        # not be used when making a PIE object", long after libint installed
+        # cleanly. Forwarding the compilers additionally keeps the library ABI
+        # consistent with the parent build rather than with whatever bare `c++`
+        # resolves to.
+        -DCMAKE_POSITION_INDEPENDENT_CODE=${CMAKE_POSITION_INDEPENDENT_CODE}
+        -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
+        -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
       )
     if (Multiprecision_ROOT)
         list(APPEND library_CMAKE_ARGS "-DMultiprecision_ROOT=${Multiprecision_ROOT}")
@@ -218,7 +230,18 @@ else()
     endif()
 
     # install library from ExternalProject staging area into CMAKE_INSTALL_PREFIX
-    foreach(_dir include lib share)
+    #
+    # LOCAL PATCH (gmshpc): "lib64" added. On RHEL x86_64 -- Gadi, and any
+    # 64-bit Red Hat derivative -- GNUInstallDirs makes the ExternalProject
+    # install its libraries to lib64, and CMAKE_INSTALL_LIBDIR is NOT among the
+    # variables forwarded to that sub-project (see library_CMAKE_ARGS above), so
+    # it cannot be overridden from the command line. With the original hardcoded
+    # list the .a files are silently left in the staging area: headers, cmake
+    # config and basis sets install, the libraries do not, and the build still
+    # exits 0. The generated libint2-targets-release.cmake meanwhile points at
+    # ${_IMPORT_PREFIX}/lib64/libint2.a, so consumers fail at find_package time
+    # with no hint as to why. Worth reporting upstream.
+    foreach(_dir include lib lib64 share)
       install(
         DIRECTORY "${LIBRARY_INSTALL_STAGE_DIR}/${_dir}/"
         DESTINATION "${_dir}"
